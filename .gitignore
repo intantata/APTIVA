@@ -1,0 +1,54 @@
+# Environment dan secrets
+.env
+.env.*
+!.env.example
+
+# Laravel
+backend/vendor/
+backend/node_modules/
+backend/storage/*.key
+backend/storage/logs/*
+backend/bootstrap/cache/*
+backend/.phpunit.cache/
+
+# React / Node
+admin-web/node_modules/
+admin-web/dist/
+admin-web/build/
+
+# Flutter
+pegawai/.dart_tool/
+pegawai/.flutter-plugins*
+pegawai/build/
+pegawai/.packages
+pegawai/.pub-cache/
+
+# Python
+facelog-ml-main/venv/
+facelog-ml-main/.venv/
+facelog-ml-main/__pycache__/
+facelog-ml-main/*.pyc
+
+# IDE dan OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Data sensitif dan file upload
+backend/storage/app/public/
+backend/storage/app/private/
+backend/storage/framework/
+backend/storage/logs/
+backend/public/storage
+backend/database/*.sqlite
+
+# Sertifikat dan private key
+*.key
+*.pem
+*.p12
+*.pfx
+
+# Python cache
+**/__pycache__/
+*.pyc
