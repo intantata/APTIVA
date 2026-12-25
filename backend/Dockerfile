@@ -40,4 +40,10 @@ RUN chown -R www-data:www-data storage bootstrap/cache \
 
 EXPOSE 10000
 
+# Batas upload, agar foto sampai 5 MB (dan 5 foto wajah) bisa masuk
+RUN printf "upload_max_filesize=6M\npost_max_size=32M\n" > /usr/local/etc/php/conf.d/uploads.ini
+
+# Link publik untuk foto
+RUN php artisan storage:link
+
 CMD ["apache2-foreground"]
