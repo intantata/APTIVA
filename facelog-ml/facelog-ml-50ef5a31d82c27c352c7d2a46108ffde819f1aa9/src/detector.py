@@ -8,7 +8,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 import onnxruntime as ort
-from PIL import Image, ImageOps
+from PIL import Image
 
 # Standard ArcFace 112x112 5-point facial landmark template (RGB)
 ARCFACE_DST = np.array(
@@ -120,8 +120,6 @@ class FaceDetector:
             raise FaceDetectionError("invalid_image", "Empty image payload.")
         try:
             with Image.open(io.BytesIO(image_bytes)) as img:
-                # Foto dari kamera HP sering disimpan "miring" + tag EXIF orientasi; tegakkan dulu.
-                img = ImageOps.exif_transpose(img)
                 rgb = img.convert("RGB")
                 return np.asarray(rgb, dtype=np.uint8)
         except Exception as exc:
@@ -132,7 +130,7 @@ class FaceDetector:
         if key not in self._anchor_cache:
             y, x = np.mgrid[:feat_h, :feat_w][:2]
             centers = np.stack([x, y], axis=-1).astype(np.float32) * float(stride)
-            centers = np.stack([centers] * self._NUM_ANCHORS, axis=1).reshape(-1, 2)
+            centers = np.stack([centers] * self._NUM_ANCHORS, axis=-2).reshape(-1, 2)
             self._anchor_cache[key] = centers
         return self._anchor_cache[key]
 
