@@ -39,7 +39,7 @@ class LivenessStep {
   }
 }
 
-/// Tantangan gerakan: urutan diacak setiap kali supaya video rekaman tidak bisa dipakai ulang begitu saja.
+/// Tantangan gerakan: kanan -> kiri -> kedip (bisa diacak lewat AppConfig.randomizeLiveness).
 class LivenessChallenge {
   final List<LivenessStep> steps;
   int current = 0;
@@ -48,10 +48,13 @@ class LivenessChallenge {
   bool _sawClosed = false;
   int _holdFrames = 0;
 
-  LivenessChallenge({Random? random})
-      : steps = ([StepType.blink, StepType.turnLeft, StepType.turnRight]..shuffle(random))
-            .map(LivenessStep.new)
-            .toList();
+  LivenessChallenge({bool randomize = false, Random? random}) : steps = _build(randomize, random);
+
+  static List<LivenessStep> _build(bool randomize, Random? random) {
+    final types = [StepType.turnRight, StepType.turnLeft, StepType.blink];
+    if (randomize) types.shuffle(random);
+    return types.map(LivenessStep.new).toList();
+  }
 
   bool get completed => current >= steps.length;
   LivenessStep? get currentStep => completed ? null : steps[current];

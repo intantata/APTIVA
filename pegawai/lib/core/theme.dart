@@ -1,5 +1,8 @@
 import 'package:flutter/material.dart';
 
+/// Ikon scan presensi (navigasi bawah, Beranda, dan kamera). Ganti di sini untuk mengubahnya di semua tempat.
+const IconData kScanIcon = Icons.center_focus_strong_rounded;
+
 class AppColors {
   static const bg = Color(0xFFFBF5EE);
   static const brown = Color(0xFF3E2A1F);

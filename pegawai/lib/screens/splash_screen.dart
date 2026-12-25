@@ -23,13 +23,13 @@ class SplashScreen extends StatelessWidget {
         children: [
           Positioned(top: -40, right: -90, child: _ring(260)),
           Positioned(bottom: -80, left: -90, child: _ring(260)),
-          const Center(
+          Center(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                AppLogo(size: 230),
-                SizedBox(height: 36),
-                Text(
+                const AppLogo(size: 230),
+                const SizedBox(height: 36),
+                const Text(
                   'SMART ATTENDANCE',
                   style: TextStyle(
                     color: Colors.white,
@@ -38,13 +38,13 @@ class SplashScreen extends StatelessWidget {
                     fontSize: 14,
                   ),
                 ),
-                SizedBox(height: 10),
-                Text(
+                const SizedBox(height: 10),
+                const Text(
                   'SECURE ACCESS',
                   style: TextStyle(color: AppColors.tan, letterSpacing: 3, fontSize: 13),
                 ),
-                SizedBox(height: 60),
-                SizedBox(
+                const SizedBox(height: 60),
+                const SizedBox(
                   width: 22,
                   height: 22,
                   child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),

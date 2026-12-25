@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:camera/camera.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:google_mlkit_commons/google_mlkit_commons.dart';
 import 'package:google_mlkit_face_detection/google_mlkit_face_detection.dart';
 import 'package:provider/provider.dart';
 
@@ -16,8 +18,10 @@ import '../providers/auth_provider.dart';
 import '../providers/data_provider.dart';
 import '../widgets/common.dart';
 
-enum _Phase { idle, running, capturing, captured }
+enum _Phase { starting, running, capturing, submitting }
 
+/// Layar kamera presensi TANPA tombol: kamera langsung aktif, gerakan (kanan, kiri, kedip) tercentang otomatis,
+/// foto diambil otomatis, lalu langsung dikirim ke server.
 class CameraScreen extends StatefulWidget {
   final bool isCheckIn;
   final double latitude;
@@ -55,15 +59,15 @@ class _CameraScreenState extends State<CameraScreen> {
     ),
   );
 
-  _Phase _phase = _Phase.idle;
-  LivenessChallenge _challenge = LivenessChallenge();
+  _Phase _phase = _Phase.starting;
+  LivenessChallenge _challenge = LivenessChallenge(randomize: AppConfig.randomizeLiveness);
   String? _hint;
   int _frontalFrames = 0;
   bool _detecting = false;
   Timer? _timeout;
-
   XFile? _shot;
-  bool _submitting = false;
+
+  bool get _busy => _phase == _Phase.capturing || _phase == _Phase.submitting;
 
   @override
   void initState() {
@@ -107,6 +111,12 @@ class _CameraScreenState extends State<CameraScreen> {
         _camera = cam;
         _controller = c;
       });
+      // Langsung mulai, tanpa menunggu tombol apa pun.
+      if (AppConfig.requireLiveness) {
+        await _beginChallenge();
+      } else {
+        await _simpleCapture();
+      }
     } on CameraException catch (e) {
       if (!mounted) return;
       setState(() => _initError = e.code.toLowerCase().contains('denied')
@@ -119,11 +129,11 @@ class _CameraScreenState extends State<CameraScreen> {
 
   /* ------------------------- verifikasi gerakan ------------------------- */
 
-  Future<void> _startChallenge() async {
+  Future<void> _beginChallenge() async {
     final c = _controller;
-    if (c == null || !c.value.isInitialized) return;
+    if (c == null || !c.value.isInitialized || !mounted) return;
 
-    _challenge = LivenessChallenge();
+    _challenge = LivenessChallenge(randomize: AppConfig.randomizeLiveness);
     _frontalFrames = 0;
     setState(() {
       _shot = null;
@@ -136,8 +146,8 @@ class _CameraScreenState extends State<CameraScreen> {
     } catch (_) {
       if (mounted) {
         setState(() {
-          _phase = _Phase.idle;
-          _hint = 'Gagal memulai kamera. Coba lagi.';
+          _phase = _Phase.starting;
+          _hint = 'Gagal memulai kamera. Tutup lalu buka lagi.';
         });
       }
       return;
@@ -155,26 +165,17 @@ class _CameraScreenState extends State<CameraScreen> {
     }
   }
 
-  Future<void> _cancelChallenge() async {
-    _timeout?.cancel();
-    await _stopStream();
-    if (mounted) {
-      setState(() {
-        _phase = _Phase.idle;
-        _hint = null;
-      });
-    }
-  }
-
+  /// Waktu habis: ulangi otomatis dari awal.
   Future<void> _onTimeout() async {
     if (_phase != _Phase.running) return;
     await _stopStream();
-    if (mounted) {
-      setState(() {
-        _phase = _Phase.idle;
-        _hint = 'Waktu habis. Tekan "Mulai Verifikasi" untuk mengulang.';
-      });
-    }
+    if (!mounted) return;
+    setState(() {
+      _phase = _Phase.starting;
+      _hint = 'Waktu habis. Mengulang verifikasi...';
+    });
+    await Future<void>.delayed(const Duration(seconds: 1));
+    if (mounted && _phase == _Phase.starting) await _beginChallenge();
   }
 
   Future<void> _onImage(CameraImage image) async {
@@ -216,7 +217,7 @@ class _CameraScreenState extends State<CameraScreen> {
       return;
     }
 
-    // Semua gerakan selesai: tunggu wajah menghadap depan, lalu ambil foto.
+    // Semua gerakan selesai: tunggu wajah menghadap depan, lalu ambil foto otomatis.
     if (LivenessChallenge.isFrontal(yaw: yaw, leftEye: l, rightEye: r)) {
       _frontalFrames++;
       if (_frontalFrames >= 3) _captureAfterChallenge();
@@ -235,20 +236,35 @@ class _CameraScreenState extends State<CameraScreen> {
     try {
       await _stopStream();
       final file = await c.takePicture();
-      if (mounted) {
-        setState(() {
-          _shot = file;
-          _phase = _Phase.captured;
-          _hint = null;
-        });
-      }
+      await _submit(file);
     } catch (_) {
       if (mounted) {
         setState(() {
-          _phase = _Phase.idle;
-          _hint = 'Gagal mengambil foto. Coba lagi.';
+          _phase = _Phase.starting;
+          _hint = 'Gagal mengambil foto. Mengulang...';
         });
+        await Future<void>.delayed(const Duration(seconds: 1));
+        if (mounted && _phase == _Phase.starting) await _beginChallenge();
       }
+    }
+  }
+
+  /// Mode uji (LIVENESS=false): ambil foto otomatis setelah 2 detik, tanpa gerakan.
+  Future<void> _simpleCapture() async {
+    final c = _controller;
+    if (c == null || !mounted) return;
+    setState(() {
+      _phase = _Phase.running;
+      _hint = 'Tahan posisi wajah menghadap kamera...';
+    });
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    try {
+      _phase = _Phase.capturing;
+      final file = await c.takePicture();
+      await _submit(file);
+    } catch (_) {
+      if (mounted) setState(() => _phase = _Phase.starting);
     }
   }
 
@@ -292,49 +308,28 @@ class _CameraScreenState extends State<CameraScreen> {
     );
   }
 
-  /* ----------------------- ambil foto manual (uji) ----------------------- */
-
-  Future<void> _takeManual() async {
-    final c = _controller;
-    if (c == null || !c.value.isInitialized || c.value.isTakingPicture) return;
-    try {
-      final f = await c.takePicture();
-      if (mounted) setState(() => _shot = f);
-      if (mounted) setState(() => _phase = _Phase.captured);
-    } on CameraException {
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(const SnackBar(content: Text('Gagal mengambil foto. Coba lagi.')));
-      }
-    }
-  }
-
   /* ----------------------------- kirim ke server ----------------------------- */
 
-  void _retake() {
+  Future<void> _submit(XFile file) async {
+    if (!mounted) return;
     setState(() {
-      _shot = null;
-      _phase = _Phase.idle;
-      _hint = null;
+      _shot = file;
+      _phase = _Phase.submitting;
+      _hint = 'Memverifikasi wajah...';
     });
-  }
-
-  Future<void> _confirm() async {
-    final shot = _shot;
-    if (shot == null) return;
-    setState(() => _submitting = true);
 
     final data = context.read<DataProvider>();
+    final navigator = Navigator.of(context);
     try {
       final msg = await data.submitPresence(
         checkIn: widget.isCheckIn,
-        photoPath: shot.path,
+        photoPath: file.path,
         lat: widget.latitude,
         lng: widget.longitude,
       );
       if (!mounted) return;
       await showInfoDialog(context, title: 'Presensi Berhasil', message: msg);
-      if (mounted) Navigator.pop(context, true);
+      if (mounted) navigator.pop(true);
     } on ApiException catch (e) {
       if (e.statusCode == 409) data.loadToday();
       if (!mounted) return;
@@ -344,13 +339,23 @@ class _CameraScreenState extends State<CameraScreen> {
         message: e.message,
         success: false,
       );
-      if (mounted) _retake(); // ulangi dari awal (urutan gerakan diacak lagi)
-    } finally {
-      if (mounted) setState(() => _submitting = false);
+      // Kembali ke beranda; ketuk ikon wajah lagi untuk mencoba ulang.
+      if (mounted) navigator.pop(false);
     }
   }
 
   /* --------------------------------- tampilan --------------------------------- */
+
+  bool get _isFront => _camera?.lensDirection == CameraLensDirection.front;
+
+  Widget _flip(Widget w) =>
+      Transform(alignment: Alignment.center, transform: Matrix4.rotationY(math.pi), child: w);
+
+  /// Tampilan langsung: bawaan pustaka kamera (kamera depan sudah seperti cermin). FLIP_PREVIEW=true membaliknya.
+  Widget _live(Widget w) => (_isFront && AppConfig.flipLivePreview) ? _flip(w) : w;
+
+  /// Foto beku tidak dicerminkan oleh kamera, jadi disamakan dengan tampilan langsung agar tidak "melompat" terbalik.
+  Widget _frozen(Widget w) => (_isFront && !AppConfig.flipLivePreview) ? _flip(w) : w;
 
   Widget _circle() {
     const size = 300.0;
@@ -358,13 +363,13 @@ class _CameraScreenState extends State<CameraScreen> {
     Widget child;
 
     if (_shot != null) {
-      child = Image.file(File(_shot!.path), fit: BoxFit.cover, width: size, height: size);
+      child = _frozen(Image.file(File(_shot!.path), fit: BoxFit.cover, width: size, height: size));
     } else if (c != null && c.value.isInitialized) {
       final ps = c.value.previewSize!;
-      child = FittedBox(
+      child = _live(FittedBox(
         fit: BoxFit.cover,
         child: SizedBox(width: ps.height, height: ps.width, child: CameraPreview(c)),
-      );
+      ));
     } else if (_initError != null) {
       child = Padding(
         padding: const EdgeInsets.all(28),
@@ -376,7 +381,6 @@ class _CameraScreenState extends State<CameraScreen> {
             Text(_initError!,
                 textAlign: TextAlign.center,
                 style: const TextStyle(fontSize: 12, color: AppColors.muted)),
-            TextButton(onPressed: _initCamera, child: const Text('Coba lagi')),
           ],
         ),
       );
@@ -397,7 +401,21 @@ class _CameraScreenState extends State<CameraScreen> {
         boxShadow: const [BoxShadow(color: Color(0x33D9B99B), blurRadius: 40, spreadRadius: 8)],
       ),
       child: ClipOval(
-        child: SizedBox(width: size, height: size, child: ColoredBox(color: AppColors.sand, child: child)),
+        child: SizedBox(
+          width: size,
+          height: size,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              ColoredBox(color: AppColors.sand, child: child),
+              if (_phase == _Phase.submitting)
+                const ColoredBox(
+                  color: Color(0x88FFFFFF),
+                  child: Center(child: CircularProgressIndicator(color: AppColors.brown)),
+                ),
+            ],
+          ),
+        ),
       ),
     );
   }
@@ -436,149 +454,94 @@ class _CameraScreenState extends State<CameraScreen> {
     );
   }
 
-  String get _bannerText {
-    if (_phase == _Phase.captured) {
-      return 'Silakan periksa kembali foto Anda sebelum mengonfirmasi presensi.';
-    }
-    if (_hint != null) return _hint!;
-    return AppConfig.requireLiveness
-        ? 'Tekan "Mulai Verifikasi", lalu ikuti perintah: kedip, tengok kiri, dan tengok kanan. Lepas helm/masker.'
-        : 'Lepas helm/masker, pastikan wajah terlihat jelas dan cahaya cukup.';
-  }
-
   @override
   Widget build(BuildContext context) {
     final emp = context.watch<AuthProvider>().employee;
-    final ready = _controller?.value.isInitialized ?? false;
-    final running = _phase == _Phase.running || _phase == _Phase.capturing;
-    final captured = _phase == _Phase.captured;
+    final active = _phase == _Phase.running || _busy;
 
-    return Scaffold(
-      backgroundColor: Colors.white,
-      body: SafeArea(
-        child: SingleChildScrollView(
-          padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
-          child: Column(
-            children: [
-              Align(
-                alignment: Alignment.centerLeft,
-                child: IconButton(
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                  onPressed: _submitting ? null : () => Navigator.pop(context, false),
-                ),
-              ),
-              Text(widget.isCheckIn ? 'Presensi Masuk' : 'Presensi Pulang',
-                  style: const TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
-              const SizedBox(height: 8),
-              const Text('Arahkan wajah Anda ke dalam kotak',
-                  style: TextStyle(color: AppColors.muted, fontSize: 13)),
-              const SizedBox(height: 28),
-              _circle(),
-              if (AppConfig.requireLiveness && !captured) ...[
-                const SizedBox(height: 18),
-                _stepChips(),
-              ],
-              const SizedBox(height: 24),
-              Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(18),
-                decoration: BoxDecoration(
-                  color: running ? AppColors.greenSoft : const Color(0xFFF1F7FC),
-                  border: Border.all(color: running ? const Color(0xFFBFE3CC) : const Color(0xFFCFE3F5)),
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                child: Row(
-                  children: [
-                    Icon(running ? Icons.face_retouching_natural : Icons.photo_camera_outlined,
-                        color: running ? AppColors.green : AppColors.brownMid),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Text(
-                        _bannerText,
-                        style: TextStyle(
-                          color: running ? AppColors.brown : AppColors.muted,
-                          fontSize: running ? 15 : 13,
-                          fontWeight: running ? FontWeight.w800 : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 18),
-              if (captured)
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 56,
-                        child: OutlinedButton(
-                          onPressed: _submitting ? null : _retake,
-                          style: OutlinedButton.styleFrom(
-                            foregroundColor: AppColors.brown,
-                            side: const BorderSide(color: AppColors.brown, width: 1.4),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                            textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                          ),
-                          child: const Text('Ulangi Foto'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: PrimaryButton(label: 'Konfirmasi', loading: _submitting, onPressed: _confirm),
-                    ),
-                  ],
-                )
-              else if (running)
-                SizedBox(
-                  width: double.infinity,
-                  height: 56,
-                  child: OutlinedButton(
-                    onPressed: _phase == _Phase.capturing ? null : _cancelChallenge,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.brown,
-                      side: const BorderSide(color: AppColors.brown, width: 1.4),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18)),
-                      textStyle: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15),
-                    ),
-                    child: Text(_phase == _Phase.capturing ? 'Mengambil foto...' : 'Batal'),
+    return PopScope(
+      canPop: !_busy,
+      child: Scaffold(
+        backgroundColor: Colors.white,
+        body: SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 8, 22, 24),
+            child: Column(
+              children: [
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: IconButton(
+                    icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                    onPressed: _busy ? null : () => Navigator.pop(context, false),
                   ),
-                )
-              else
-                PrimaryButton(
-                  label: AppConfig.requireLiveness ? 'Mulai Verifikasi' : 'Ambil Foto',
-                  icon: AppConfig.requireLiveness ? Icons.play_arrow_rounded : Icons.camera_alt_rounded,
-                  onPressed: ready ? (AppConfig.requireLiveness ? _startChallenge : _takeManual) : null,
                 ),
-              const SizedBox(height: 22),
-              Container(
-                padding: const EdgeInsets.all(14),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(18),
-                  border: Border.all(color: AppColors.line),
-                ),
-                child: Row(
-                  children: [
-                    const IconBox(Icons.person_rounded, size: 54),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(emp?.name ?? '-',
-                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
-                          const SizedBox(height: 2),
-                          Text(emp?.position ?? '',
-                              style: const TextStyle(color: AppColors.muted, fontSize: 12)),
-                        ],
+                const Text('Scan Presensi',
+                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.w800)),
+                const SizedBox(height: 8),
+                const Text('Arahkan wajah Anda ke dalam lingkaran',
+                    style: TextStyle(color: AppColors.muted, fontSize: 13)),
+                const SizedBox(height: 28),
+                _circle(),
+                if (AppConfig.requireLiveness) ...[
+                  const SizedBox(height: 18),
+                  _stepChips(),
+                ],
+                const SizedBox(height: 24),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    color: active ? AppColors.greenSoft : const Color(0xFFF1F7FC),
+                    border: Border.all(color: active ? const Color(0xFFBFE3CC) : const Color(0xFFCFE3F5)),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(active ? kScanIcon : Icons.photo_camera_outlined,
+                          color: active ? AppColors.green : AppColors.brownMid),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Text(
+                          _hint ?? 'Menyiapkan kamera... Lepas helm/masker dan pastikan wajah terlihat jelas.',
+                          style: TextStyle(
+                            color: active ? AppColors.brown : AppColors.muted,
+                            fontSize: active ? 15 : 13,
+                            fontWeight: active ? FontWeight.w800 : FontWeight.w400,
+                          ),
+                        ),
                       ),
-                    ),
-                    Text(hhmm(DateTime.now()), style: const TextStyle(color: AppColors.tan)),
-                  ],
+                    ],
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 22),
+                Container(
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(18),
+                    border: Border.all(color: AppColors.line),
+                  ),
+                  child: Row(
+                    children: [
+                      const IconBox(Icons.person_rounded, size: 54),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(emp?.name ?? '-',
+                                style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15)),
+                            const SizedBox(height: 2),
+                            Text(emp?.position ?? '',
+                                style: const TextStyle(color: AppColors.muted, fontSize: 12)),
+                          ],
+                        ),
+                      ),
+                      Text(hhmm(DateTime.now()), style: const TextStyle(color: AppColors.tan)),
+                    ],
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

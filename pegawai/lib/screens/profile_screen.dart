@@ -9,7 +9,6 @@ import '../core/theme.dart';
 import '../models/models.dart';
 import '../providers/auth_provider.dart';
 import '../providers/data_provider.dart';
-import '../services/local_photo_service.dart';
 import '../widgets/common.dart';
 
 class ProfileScreen extends StatefulWidget {
@@ -21,18 +20,6 @@ class ProfileScreen extends StatefulWidget {
 
 class _ProfileScreenState extends State<ProfileScreen> {
   bool _busy = false;
-  File? _photo; // foto profil yang disimpan lokal di HP
-
-  @override
-  void initState() {
-    super.initState();
-    final emp = context.read<AuthProvider>().employee;
-    if (emp != null) {
-      LocalPhotoService.load(emp.number).then((f) {
-        if (mounted) setState(() => _photo = f);
-      });
-    }
-  }
 
   Future<void> _run(Future<void> Function() job, String okMessage) async {
     setState(() => _busy = true);
@@ -44,11 +31,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
     } on ApiException catch (e) {
       if (mounted) {
         await showInfoDialog(context, title: 'Gagal', message: e.message, success: false);
-      }
-    } catch (e) {
-      debugPrint('ERROR _run: $e');
-      if (mounted) {
-        await showInfoDialog(context, title: 'Gagal', message: e.toString(), success: false);
       }
     } finally {
       if (mounted) setState(() => _busy = false);
@@ -89,20 +71,10 @@ class _ProfileScreenState extends State<ProfileScreen> {
     );
     if (picked == null || !mounted) return;
 
-    debugPrint('PICKED: ${picked.path}');
-    final emp = context.read<AuthProvider>().employee;
-    if (emp == null) {
-      debugPrint('EMP NULL');
-      return;
-    }
-
-    // Simpan lokal di HP, tidak dikirim ke server
-    await _run(() async {
-      final saved = await LocalPhotoService.save(emp.number, picked.path);
-      debugPrint('SAVED: ${saved.path}, exists: ${await saved.exists()}');
-      await FileImage(saved).evict(); // paksa refresh karena nama file sama
-      if (mounted) setState(() => _photo = saved);
-    }, 'Foto profil diperbarui.');
+    await _run(
+      () => context.read<AuthProvider>().updateProfile(photo: File(picked.path)),
+      'Foto profil diperbarui.',
+    );
   }
 
   Future<void> _editInfo(Employee emp) async {
@@ -347,14 +319,12 @@ class _ProfileScreenState extends State<ProfileScreen> {
       color: AppColors.sand,
       child: const Icon(Icons.person_rounded, color: AppColors.brownMid, size: 50),
     );
-    if (_photo != null) {
-      return Image.file(
-        _photo!,
-        fit: BoxFit.cover,
-        errorBuilder: (_, __, ___) => fallback,
-      );
-    }
-    return fallback;
+    if (emp.photoUrl == null || emp.photoUrl!.isEmpty) return fallback;
+    return Image.network(
+      emp.photoUrl!,
+      fit: BoxFit.cover,
+      errorBuilder: (_, __, ___) => fallback,
+    );
   }
 
   Widget _section({

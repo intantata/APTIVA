@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
+import '../core/presence_flow.dart';
 import '../core/theme.dart';
 import '../providers/data_provider.dart';
-import 'attendance_screen.dart';
 import 'home_screen.dart';
 import 'leave_screen.dart';
 import 'profile_screen.dart';
@@ -40,7 +40,7 @@ class _MainShellState extends State<MainShell> {
             children: const [
               HomeScreen(),
               ScheduleScreen(),
-              AttendanceScreen(),
+              SizedBox.shrink(), // tab Presensi tidak dipakai: ikon wajah langsung membuka kamera
               LeaveScreen(),
               ProfileScreen(),
             ],
@@ -110,7 +110,7 @@ class _BottomBar extends StatelessWidget {
                   _item(1, Icons.calendar_month_rounded, 'Jadwal'),
                   Expanded(
                     child: GestureDetector(
-                      onTap: () => shellTab.value = 2,
+                      onTap: () => startPresence(context),
                       behavior: HitTestBehavior.opaque,
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.end,
@@ -140,7 +140,7 @@ class _BottomBar extends StatelessWidget {
             right: 0,
             child: Center(
               child: GestureDetector(
-                onTap: () => shellTab.value = 2,
+                onTap: () => startPresence(context),
                 child: Container(
                   width: 76,
                   height: 76,
@@ -154,7 +154,7 @@ class _BottomBar extends StatelessWidget {
                   ),
                   child: Container(
                     decoration: const BoxDecoration(color: AppColors.brown, shape: BoxShape.circle),
-                    child: const Icon(Icons.face_retouching_natural, color: Colors.white, size: 34),
+                    child: const Icon(kScanIcon, color: Colors.white, size: 34),
                   ),
                 ),
               ),

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../core/format.dart';
+import '../core/presence_flow.dart';
 import '../core/theme.dart';
 import '../models/models.dart';
 import '../providers/auth_provider.dart';
@@ -73,13 +74,13 @@ class HomeScreen extends StatelessWidget {
             const SizedBox(height: 28),
             const SectionTitle('Akses Cepat'),
             const SizedBox(height: 14),
-            const Row(
+            Row(
               children: [
-                const _QuickTile(Icons.face_retouching_natural, 'Presensi', 'Scan wajah', 2),
-                SizedBox(width: 12),
-                const _QuickTile(Icons.calendar_month_rounded, 'Jadwal', 'Lihat shift', 1),
-                SizedBox(width: 12),
-                const _QuickTile(Icons.event_note_rounded, 'Pengajuan Cuti', 'Ajukan cuti', 3),
+                _QuickTile(kScanIcon, 'Presensi', 'Scan wajah', 2),
+                const SizedBox(width: 12),
+                _QuickTile(Icons.calendar_month_rounded, 'Jadwal', 'Lihat shift', 1),
+                const SizedBox(width: 12),
+                _QuickTile(Icons.event_note_rounded, 'Pengajuan Cuti', 'Ajukan cuti', 3),
               ],
             ),
             const SizedBox(height: 28),
@@ -165,9 +166,9 @@ class _StatusCard extends StatelessWidget {
           const SizedBox(height: 22),
           PrimaryButton(
             label: done ? 'Presensi Selesai' : (a?.checkIn == null ? 'Mulai Presensi' : 'Presensi Pulang'),
-            icon: Icons.face_retouching_natural,
+            icon: kScanIcon,
             light: true,
-            onPressed: done ? null : () => shellTab.value = 2,
+            onPressed: done ? null : () => startPresence(context),
           ),
         ],
       ),
@@ -205,7 +206,13 @@ class _QuickTile extends StatelessWidget {
     return Expanded(
       child: AppCard(
         padding: const EdgeInsets.all(14),
-        onTap: () => shellTab.value = tab,
+        onTap: () {
+          if (tab == 2) {
+            startPresence(context);
+          } else {
+            shellTab.value = tab;
+          }
+        },
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [

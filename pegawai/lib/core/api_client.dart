@@ -28,9 +28,9 @@ class ApiClient {
   late final Dio _dio = Dio(
     BaseOptions(
       baseUrl: AppConfig.apiBaseUrl,
-      connectTimeout: const Duration(seconds: 15),
-      sendTimeout: const Duration(seconds: 60),
-      receiveTimeout: const Duration(seconds: 60), // verifikasi wajah bisa lambat
+      connectTimeout: const Duration(seconds: 30),
+      sendTimeout: const Duration(seconds: 90),
+      receiveTimeout: const Duration(seconds: 120), // server gratis bisa "tidur" + verifikasi wajah
       headers: {'Accept': 'application/json'},
     ),
   )..interceptors.add(

@@ -48,7 +48,7 @@ const STATUSES = ["Hadir", "Terlambat", "Izin", "Tidak Hadir"];
 // Kode status yang disimpan di database Laravel (kolom attendances.status)
 const STATUS_API = { Hadir: "hadir", Terlambat: "terlambat", Izin: "izin", "Tidak Hadir": "tidak_hadir" };
 const LEAVE_TYPES = ["Cuti Tahunan", "Cuti Sakit", "Izin Pribadi", "Cuti Melahirkan", "Cuti Penting"];
-const DEFAULT_DEPARTMENTS = ["Operasional", "Keamanan", "Kebersihan", "Teknik", "Administrasi", "Resepsionis"];
+const DEFAULT_DEPARTMENTS = ["Operasional", "Keamanan", "Kebersihan", "Teknik", "Administrasi", "Front Office","Housekeeping","Food & Beverage","Human Resources"];
 
 const PILL = {
   Hadir: "st-hadir", Terlambat: "st-terlambat", Izin: "st-izin", "Tidak Hadir": "st-absen",
@@ -199,6 +199,7 @@ function getLeaveStatus(value) {
 
 const normEmployee = (e) => ({
   id: e.id,
+  employeeCode: e.employee_number || e.employee?.employee_number || e.employee_code || e.employeeCode || e.nip || "",
   name: e.name || e.full_name || "—",
   email: e.email || "",
   phone: e.phone || e.phone_number || "",
@@ -248,7 +249,11 @@ const NORMALIZE = { employees: normEmployee, attendances: normAttendance, leaves
 
 // Bentuk data yang dikirim ke Laravel. Ubah nama field di sini jika berbeda.
 const TO_PAYLOAD = {
-  employees: (v) => ({ name: v.name, email: v.email, phone: v.phone, position: v.position, department: v.department }),
+  employees: (v) => ({
+    employee_number: v.employeeCode, name: v.name, email: v.email, phone: v.phone, position: v.position, department: v.department,
+    // Kata sandi hanya dikirim jika diisi, agar edit data tidak menimpa sandi lama
+    ...(v.password ? { password: v.password } : {}),
+  }),
   attendances: (v) => ({
     employee_id: v.employeeId, date: v.date, check_in: v.checkIn || null, check_out: v.checkOut || null, status: STATUS_API[v.status] || v.status,
   }),
@@ -530,6 +535,9 @@ function FormModal({ title, subtitle, fields, initial, submitLabel = "Simpan", o
                     id={`f-${f.name}`}
                     className="form-control"
                     type={f.type || "text"}
+                    minLength={f.minLength}
+                    placeholder={f.placeholder}
+                    autoComplete={f.type === "password" ? "new-password" : undefined}
                     required={f.required}
                     value={values[f.name] ?? ""}
                     onChange={(e) => change(f.name, e.target.value)}
@@ -554,7 +562,45 @@ function FormModal({ title, subtitle, fields, initial, submitLabel = "Simpan", o
    LOGIN
    ========================================================= */
 
+// Foto apartemen dengan zoom pelan, paralaks mengikuti kursor, dan kartu melayang
+function LoginScene({ hidden }) {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
+  }, []);
+
+  const hour = now.getHours();
+  const shift = hour >= 7 && hour < 15 ? "Pagi" : hour >= 15 && hour < 23 ? "Siang" : "Malam";
+
+  const move = (e) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    e.currentTarget.style.setProperty("--x", ((e.clientX - box.left) / box.width - 0.5).toFixed(3));
+    e.currentTarget.style.setProperty("--y", ((e.clientY - box.top) / box.height - 0.5).toFixed(3));
+  };
+
+  return (
+    <div className={`login-scene ${hidden ? "private" : ""}`} onMouseMove={move}>
+      <div className="scene-photo"><i /></div>
+      <div className="scene-brand"><ShieldCheck size={20} /> APTIVA</div>
+      <div className="scene-card card-clock">
+        <strong>{now.toLocaleTimeString("id-ID", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</strong>
+        <small>Shift {shift} sedang berjalan</small>
+      </div>
+      <div className="scene-card card-face">
+        {hidden ? <Lock size={20} /> : <UserCheck size={20} />}
+        <small>{hidden ? "Kata sandimu aman" : "Presensi dengan verifikasi wajah"}</small>
+      </div>
+      <div className="scene-text">
+        <h2>Satu gedung, satu tim, satu dashboard.</h2>
+        <p>Kelola pegawai, shift, dan presensi apartemen dari satu tempat.</p>
+      </div>
+    </div>
+  );
+}
+
 function LoginScreen({ onLogin }) {
+  const [passFocus, setPassFocus] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -586,7 +632,7 @@ function LoginScreen({ onLogin }) {
 
   return (
     <div className="admin-auth-wrapper">
-      <div className="auth-glow-bg"></div>
+      <LoginScene hidden={passFocus && !showPassword} />
       <div className="auth-card-floating">
         <div className="auth-badge-header">
           <div className="auth-shield-ico"><ShieldCheck size={26} /></div>
@@ -613,7 +659,8 @@ function LoginScreen({ onLogin }) {
             <div className="field-input-box">
               <Lock size={18} className="field-ico" />
               <input id="password" type={showPassword ? "text" : "password"} placeholder="••••••••••••"
-                value={password} onChange={(e) => setPassword(e.target.value)} required />
+                value={password} onChange={(e) => setPassword(e.target.value)} required
+                onFocus={() => setPassFocus(true)} onBlur={() => setPassFocus(false)} />
               <button type="button" className="btn-pass-toggle" onClick={() => setShowPassword(!showPassword)}>
                 {showPassword ? "Sembunyikan" : "Lihat"}
               </button>
@@ -763,6 +810,11 @@ export default function App() {
   async function persist(key, action, values, id) {
     if (offlineKeys.includes(key)) {
       const list = data[key];
+      // Kata sandi tidak boleh disimpan di browser
+      if (values) {
+        const { password: _password, ...safe } = values;
+        values = safe;
+      }
       const next =
         action === "create" ? [{ ...values, id: uid() }, ...list]
         : action === "update" ? list.map((i) => (String(i.id) === String(id) ? { ...i, ...values } : i))
@@ -893,7 +945,7 @@ export default function App() {
   const q = nameQuery.trim().toLowerCase();
   const matchesEmployee = (e) =>
     (deptFilter === "Semua" || e?.department === deptFilter) &&
-    (!q || `${e?.name || ""} ${e?.position || ""} ${e?.email || ""}`.toLowerCase().includes(q));
+    (!q || `${e?.name || ""} ${e?.position || ""} ${e?.email || ""} ${e?.employeeCode || ""}`.toLowerCase().includes(q));
 
   const filteredEmployees = employees.filter(matchesEmployee);
 
@@ -988,8 +1040,8 @@ export default function App() {
 
   const exportEmployees = () =>
     exportCSV(
-      [["Nama", "Jabatan", "Departemen", "Email", "Telepon"],
-        ...filteredEmployees.map((e) => [e.name, e.position, e.department, e.email, e.phone])],
+      [["Nomor Induk", "Nama", "Jabatan", "Departemen", "Email", "Telepon"],
+        ...filteredEmployees.map((e) => [e.employeeCode, e.name, e.position, e.department, e.email, e.phone])],
       "aptiva-pegawai.csv",
     );
 
@@ -1047,17 +1099,30 @@ export default function App() {
           title={item ? "Edit pegawai" : "Tambah pegawai"}
           subtitle="Data ini tampil di direktori pegawai dan laporan."
           fields={[
-            { name: "name", label: "Nama lengkap", required: true, wide: true },
+            { name: "employeeCode", label: "Nomor induk pegawai", placeholder: "APT003", required: true },
+            { name: "name", label: "Nama lengkap", required: true },
             { name: "email", label: "Email", type: "email" },
             { name: "phone", label: "Nomor telepon", type: "tel" },
             { name: "position", label: "Jabatan", required: true },
             { name: "department", label: "Departemen", type: "select", options: departmentChoices, required: true },
+            {
+              name: "password", type: "password", wide: true, minLength: 8, required: !item,
+              label: item ? "Kata sandi baru (kosongkan jika tidak diubah)" : "Kata sandi awal (untuk login aplikasi)",
+              placeholder: "Minimal 8 karakter",
+            },
           ]}
-          initial={item || { name: "", email: "", phone: "", position: "", department: "" }}
+          initial={item ? { ...item, password: "" } : { employeeCode: "", name: "", email: "", phone: "", position: "", department: "", password: "" }}
+          validate={(v) => {
+            const code = v.employeeCode.trim().toUpperCase();
+            if (!code) return "Nomor induk pegawai wajib diisi.";
+            const used = employees.some((e) => String(e.id) !== String(item?.id) && (e.employeeCode || "").toUpperCase() === code);
+            return used ? `Nomor induk ${code} sudah dipakai pegawai lain.` : "";
+          }}
           submitLabel={item ? "Simpan perubahan" : "Tambah pegawai"}
           onClose={close}
           onSubmit={async (v) => {
-            await persist("employees", item ? "update" : "create", v, item?.id);
+            const values = { ...v, employeeCode: v.employeeCode.trim().toUpperCase() };
+            await persist("employees", item ? "update" : "create", values, item?.id);
             notify(item ? "Data pegawai diperbarui." : "Pegawai ditambahkan.");
           }}
         />
@@ -1344,7 +1409,7 @@ export default function App() {
                 <tbody>
                   {filteredEmployees.map((e, i) => (
                     <tr key={e.id ?? i}>
-                      <td><Person name={e.name} sub={`ID #${e.id}`} index={i} /></td>
+                      <td><Person name={e.name} sub={e.employeeCode || "Belum ada nomor induk"} index={i} /></td>
                       <td>{e.position}</td>
                       <td><span className="dept-tag"><Building2 size={12} />{e.department}</span></td>
                       <td>
