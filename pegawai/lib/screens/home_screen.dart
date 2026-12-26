@@ -8,6 +8,7 @@ import '../models/models.dart';
 import '../providers/auth_provider.dart';
 import '../providers/data_provider.dart';
 import '../widgets/common.dart';
+import '../widgets/notification_button.dart';
 import 'main_shell.dart';
 
 IconData shiftIcon(String name) {
@@ -56,11 +57,8 @@ class HomeScreen extends StatelessWidget {
                     ],
                   ),
                 ),
-                IconButton(
-                  icon: const Icon(Icons.notifications_none_rounded, size: 28),
-                  onPressed: () => ScaffoldMessenger.of(context)
-                      .showSnackBar(const SnackBar(content: Text('Belum ada notifikasi.'))),
-                ),
+                if (emp != null)
+                  NotificationButton(key: ValueKey(emp.id), employeeId: emp.id),
               ],
             ),
             const SizedBox(height: 26),
