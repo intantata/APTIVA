@@ -28,6 +28,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^4.0.0
+  flutter_launcher_icons: ^0.9.3
 
 flutter:
   uses-material-design: true
@@ -36,3 +37,8 @@ flutter:
 
 dependency_overrides:
   camera_android_camerax: ^0.7.4+6
+
+flutter_launcher_icons:
+  android: true
+  ios: false
+  image_path: "assets/icon/icon.png"
