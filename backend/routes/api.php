@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Api\AnnouncementController;
 use App\Http\Controllers\Api\AttendanceController;
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\EmployeeController;
@@ -42,8 +43,13 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/leaves', [LeaveRequestController::class, 'store']);
     Route::get('/leaves/{id}', [LeaveRequestController::class, 'show']);
     Route::get('/office-settings', [OfficeSettingController::class, 'index']);
+    Route::get('/announcements', [AnnouncementController::class, 'index']);
 
     Route::middleware('admin')->group(function () {
+        // Pengumuman
+        Route::post('/announcements', [AnnouncementController::class, 'store']);
+        Route::delete('/announcements/{id}', [AnnouncementController::class, 'destroy']);
+
         // Pegawai
         Route::get('/employees', [EmployeeController::class, 'index']);
         Route::post('/employees', [EmployeeController::class, 'store']);

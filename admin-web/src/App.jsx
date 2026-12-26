@@ -11,6 +11,7 @@ import {
 } from "recharts";
 import "./App.css";
 import "./App.extra.css";
+import Announcements from "./Announcements";
 
 /* =========================================================
    KONFIGURASI
@@ -1889,6 +1890,7 @@ export default function App() {
     { id: "dashboard", label: "Dashboard", icon: LayoutDashboard },
     { id: "pegawai", label: "Pegawai", icon: Users, badge: pendingLeaves },
     { id: "laporan", label: "Laporan", icon: FileText },
+    { id: "pengumuman", label: "Pengumuman", icon: Bell },
   ];
   const pageLabel = [...navItems, { id: "keluar", label: "Keluar" }].find((n) => n.id === page)?.label;
 
@@ -1992,6 +1994,7 @@ export default function App() {
           {page === "dashboard" && renderDashboard()}
           {page === "pegawai" && renderPegawai()}
           {page === "laporan" && renderLaporan()}
+          {page === "pengumuman" && <Announcements apiFetch={apiFetch} employees={employees} notify={notify} />}
           {page === "keluar" && renderKeluar()}
         </div>
       </main>
